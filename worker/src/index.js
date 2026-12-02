@@ -15,7 +15,7 @@
 import { moderate, TAGS } from './moderation.js';
 import { db } from './d1.js';
 import { normalize, sha256, refCode, signals } from './util.js';
-import { sendWelcome } from './mail.js';
+import { sendWelcome, catchupEmail, sendBatch } from './mail.js';
 
 const STATES = new Set(['AL','AK','AZ','AR','CA','CO','CT','DE','DC','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY','PR','Abroad']);
 const MAX_TEXT = 600;
@@ -74,6 +74,10 @@ async function route(req, env, ctx) {
     if (req.method === 'GET' && p === '/api/admin/funnel') {
       if (me.role === 'moderator') return json({ error: 'forbidden' }, 403);
       return funnel(env);
+    }
+    if (req.method === 'POST' && p === '/api/admin/catchup') {
+      if (me.role === 'moderator') return json({ error: 'forbidden' }, 403);
+      return catchup(req, env, me);
     }
     if (req.method === 'GET' && p === '/api/admin/subscribers.csv') {
       if (me.role === 'moderator') return json({ error: 'forbidden' }, 403);
@@ -412,4 +416,28 @@ async function funnel(env) {
     env.DB.prepare('SELECT COUNT(*) AS total, SUM(unsubscribed) AS unsub FROM subscribers').first()
   ]);
   return json({ steps: EVENTS, d1, d7, all, sources: sources.results, daily: daily.results, topReferrers: refs.results, subscribers: subs });
+}
+
+// ---------- one-off email to story authors who joined before the list existed ----------
+const CATCHUP = 'catchup1';
+const FIRST_GOAL = 250;
+async function catchup(req, env, me) {
+  const b = await readJson(req);
+  const rows = (await env.DB.prepare(`SELECT s.email, s.first_name, s.ref_code, s.unsub_token FROM subscribers s
+    WHERE s.source = 'story' AND s.unsubscribed = 0
+      AND NOT EXISTS (SELECT 1 FROM mail_log m WHERE m.email = s.email AND m.kind = ?)
+    ORDER BY s.created_at LIMIT 100`).bind(CATCHUP).all()).results;
+  const yes = await db(env).count('pledges', 'answer=eq.yes');
+  const states = (await db(env).select('state_counts', 'select=state')).filter(r => r.state !== 'Abroad').length;
+  const sample = catchupEmail({ firstName: 'Alex', code: 'ABC123', token: '0'.repeat(32), yes, states, goal: FIRST_GOAL });
+  if (b.send !== true) return json({ pending: rows.length, subject: sample.subject, text: sample.text, html: sample.html, mailReady: !!env.RESEND_API_KEY });
+  if (!env.RESEND_API_KEY) return json({ error: 'no_mail', message: 'RESEND_API_KEY is not set.' }, 400);
+  if (!rows.length) return json({ sent: 0 });
+  const msgs = rows.map(r => ({ to: r.email, ...catchupEmail({ firstName: r.first_name, code: r.ref_code, token: r.unsub_token, yes, states, goal: FIRST_GOAL }) }));
+  if (!(await sendBatch(env, msgs))) return json({ error: 'send_failed', message: 'Resend refused the batch. Check Resend → Logs.' }, 502);
+  const now = new Date().toISOString();
+  const stmts = rows.map(r => env.DB.prepare('INSERT OR IGNORE INTO mail_log (email, kind, created_at) VALUES (?, ?, ?)').bind(r.email, CATCHUP, now));
+  if (env.DB.batch) await env.DB.batch(stmts); else for (const st of stmts) await st.run();
+  await db(env).insert('mod_actions', { moderator_id: me.id, moderator_name: me.name, action: 'email_catchup', note: `${rows.length} sent` });
+  return json({ sent: rows.length });
 }

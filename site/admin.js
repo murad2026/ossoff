@@ -101,13 +101,36 @@
       <table class="ftab"><thead><tr><th>Code</th><th>Yes votes through it</th></tr></thead><tbody>
         ${f.topReferrers.map(r => `<tr><th>${esc(r.ref)}</th><td>${r.yes}</td></tr>`).join('') || '<tr><td colspan="2">No data yet.</td></tr>'}
       </tbody></table>
+      <h3>One-off email to early story authors</h3>
+      <div id="catchup"><p class="meta">Loading…</p></div>
       <h3>Email list</h3>
       <p>${(f.subscribers.total || 0).toLocaleString()} subscribers, ${(f.subscribers.unsub || 0).toLocaleString()} unsubscribed.
         <button class="btn btn-navy btn-sm" id="csvBtn" type="button">Download CSV</button></p>`;
+    loadCatchup();
     $('#csvBtn').addEventListener('click', async () => {
       const r = await fetch(API + '/api/admin/subscribers.csv', { headers: { Authorization: 'Bearer ' + token } });
       const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = 'subscribers.csv'; a.click();
     });
+  }
+
+  // Story authors who joined before the email list existed get one "here's your link" email.
+  async function loadCatchup() {
+    const box = $('#catchup');
+    try {
+      const c = await call('/api/admin/catchup', {});
+      if (!c.pending) { box.innerHTML = '<p>Sent to everyone. Nothing left to send.</p>'; return; }
+      box.innerHTML = `
+        <p><b>${c.pending}</b> story authors haven't received it yet. Subject: <b>${esc(c.subject)}</b></p>
+        <details><summary>Preview the email</summary><iframe title="Email preview" style="width:100%;max-width:620px;height:640px;border:1px solid #E3E8F0;border-radius:8px;margin-top:8px" srcdoc="${esc(c.html)}"></iframe></details>
+        ${c.mailReady ? `<p><button class="btn btn-red btn-sm" id="catchupSend" type="button">Send to ${c.pending} people</button></p>` : '<p class="form-msg err">Email isn\'t set up on the server (RESEND_API_KEY missing).</p>'}`;
+      const b = $('#catchupSend');
+      if (b) b.addEventListener('click', async () => {
+        if (!confirm(`Send this email to ${c.pending} people now? This can't be undone.`)) return;
+        b.disabled = true; b.textContent = 'Sending…';
+        try { const r = await call('/api/admin/catchup', { send: true }); box.innerHTML = `<p>Sent to <b>${r.sent}</b> people. Check Resend → Logs for delivery.</p>`; }
+        catch (err) { b.disabled = false; b.textContent = 'Try again'; alert(err.message); }
+      });
+    } catch (err) { box.innerHTML = `<p class="form-msg err">${esc(err.message)}</p>`; }
   }
 
   async function team() {

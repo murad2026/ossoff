@@ -144,3 +144,41 @@ test('subscribe, welcome email, unsubscribe, funnel', async () => {
   assert.match(await r.text(), /ann@example.com/);
   globalThis.fetch = prevFetch;
 });
+
+test('catch-up email to story authors: preview, send once, skip unsubscribed', async () => {
+  const t = fakeBackend(good);
+  const batches = [];
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes('resend.com/emails/batch')) { batches.push(JSON.parse(init.body)); return new Response('{"data":[]}', { status: 200 }); }
+    if (String(url).includes('resend.com')) return new Response('{"id":"x"}', { status: 200 });
+    return prevFetch(url, init);
+  };
+  const e2 = { ...env, RESEND_API_KEY: 'k' };
+  const ctx = { waitUntil: () => {} };
+  const auth = { Authorization: 'Bearer owner-secret' };
+  // two story authors, one unsubscribes
+  for (const [i, email] of ['a@x.com', 'b@x.com'].entries()) {
+    const r = await worker.fetch(req('/api/submit', { text: 'I want Jon to run because he gets things done. ' + i, firstName: 'Pat Lee', state: 'GA', email, consent: true }, { 'CF-Connecting-IP': '9.9.9.' + i }), e2, ctx);
+    assert.equal(r.status, 200);
+  }
+  const tok = t.subscribers.find(s => s.email === 'b@x.com').unsub_token;
+  await worker.fetch(req('/api/unsub?t=' + tok), e2, ctx);
+
+  let r = await worker.fetch(req('/api/admin/catchup', {}, auth), e2, ctx);
+  let d = await r.json();
+  assert.equal(d.pending, 1);
+  assert.match(d.subject, /to go before we write to Jon/);
+  assert.equal(batches.length, 0);
+
+  r = await worker.fetch(req('/api/admin/catchup', { send: true }, auth), e2, ctx);
+  assert.equal((await r.json()).sent, 1);
+  assert.equal(batches[0].length, 1);
+  assert.equal(batches[0][0].to[0], 'a@x.com');
+  assert.match(batches[0][0].text, /Hi Pat,/);
+  assert.doesNotMatch(batches[0][0].text, /Lee/);
+
+  r = await worker.fetch(req('/api/admin/catchup', { send: true }, auth), e2, ctx);
+  assert.equal((await r.json()).sent, 0);
+  globalThis.fetch = prevFetch;
+});

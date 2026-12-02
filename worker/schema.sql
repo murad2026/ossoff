@@ -129,3 +129,11 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE UNIQUE INDEX IF NOT EXISTS events_once ON events (sid, ev);
 CREATE INDEX IF NOT EXISTS events_day ON events (day, ev);
 CREATE INDEX IF NOT EXISTS events_ref ON events (ref, ev);
+
+-- One row per (email, campaign) so a one-off email is never sent twice.
+CREATE TABLE IF NOT EXISTS mail_log (
+  email      TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (email, kind)
+);
