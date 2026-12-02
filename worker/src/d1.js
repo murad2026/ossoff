@@ -3,7 +3,7 @@
 // ("status=eq.approved&select=id,text&order=created_at.desc&limit=30")
 // and turns them into parameterized SQL. Only the operators we use are supported.
 
-const TABLES = new Set(['pledges', 'stories', 'signups', 'moderators', 'mod_actions', 'rate_events', 'volunteers', 'state_counts']);
+const TABLES = new Set(['pledges', 'stories', 'signups', 'moderators', 'mod_actions', 'rate_events', 'volunteers', 'state_counts', 'subscribers', 'events']);
 const ARRAY_COLS = new Set(['tags', 'signals', 'roles']);
 const BOOL_COLS = new Set(['appeal', 'consent', 'active']);
 const IDENT = /^[a-z_][a-z0-9_]*$/;

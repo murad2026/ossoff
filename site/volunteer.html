@@ -23,7 +23,7 @@
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#0A2342">
-<link rel="stylesheet" href="styles.css?v=16">
+<link rel="stylesheet" href="styles.css?v=21">
 <style>
 .roles{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
 .role{position:relative;display:block;margin:0;cursor:pointer}
@@ -194,6 +194,8 @@
         const r = await fetch(API + '/api/volunteer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(d.message || 'Something went wrong. Please try again.');
+        // anonymous funnel step (same random browser id the home page uses)
+        try { const sid = JSON.parse(localStorage.getItem('do28_sid') || '""'); if (sid) fetch(API + '/api/ev', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sid, ev: 'volunteer', src: 'site' }) }); } catch {}
       } else {
         try { const k = 'do28_demoVolunteers'; const l = JSON.parse(localStorage.getItem(k) || '[]'); l.push({ ...body, at: Date.now() }); localStorage.setItem(k, JSON.stringify(l)); } catch {}
         await new Promise(r => setTimeout(r, 500));

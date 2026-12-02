@@ -32,6 +32,7 @@
     $('#who').textContent = `Signed in as ${me.name} (${me.role}).`;
     $('#teamTab').hidden = me.role === 'moderator';
     $('#volTab').hidden = me.role === 'moderator';
+    $('#funTab').hidden = me.role === 'moderator';
     show('pending');
   }
   document.querySelector('.tabs').addEventListener('click', (e) => {
@@ -46,6 +47,7 @@
       if (t === 'team') return team();
       if (t === 'log') return log();
       if (t === 'volunteers') return volunteers();
+      if (t === 'funnel') return funnel();
       const rows = await call('/api/admin/queue?status=' + t);
       if (!rows.length) { $('#view').innerHTML = '<p class="empty">Nothing here.</p>'; return; }
       $('#view').innerHTML = rows.map(r => `
@@ -76,6 +78,37 @@
       item.remove();
     } catch (err) { b.disabled = false; alert(err.message); }
   });
+
+  // Funnel: unique browsers per step (each browser counts once per step).
+  const STEP_NAMES = { visit: 'Visited', yes: 'Said yes', state: 'Added state', email: 'Gave email', story_start: 'Started a story', story: 'Posted a story', share: 'Clicked share', volunteer: 'Volunteered' };
+  async function funnel() {
+    const f = await call('/api/admin/funnel');
+    const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
+    const col = (o, base) => f.steps.map(s => `<td>${(o[s] || 0).toLocaleString()}<small> ${s === 'visit' ? '' : pct(o[s] || 0, o[base] || 0)}</small></td>`);
+    const rows = f.steps.map((s, i) => `<tr><th>${STEP_NAMES[s] || s}</th>${[f.d1, f.d7, f.all].map(o => `<td>${(o[s] || 0).toLocaleString()}${i ? `<small> ${pct(o[s] || 0, o.visit || 0)}</small>` : ''}</td>`).join('')}</tr>`).join('');
+    $('#view').innerHTML = `
+      <p class="meta">Unique browsers per step. Percent = share of visitors. Tracking started when this tab was added, so older supporters aren't in these numbers.</p>
+      <table class="ftab"><thead><tr><th></th><th>Last 24 h</th><th>Last 7 days</th><th>All time</th></tr></thead><tbody>${rows}</tbody></table>
+      <h3>Where visitors came from (7 days)</h3>
+      <table class="ftab"><thead><tr><th>Source</th><th>Visits</th><th>Said yes</th><th>Rate</th></tr></thead><tbody>
+        ${f.sources.map(r => `<tr><th>${esc(r.src)}</th><td>${r.visits}</td><td>${r.yes}</td><td>${pct(r.yes, r.visits)}</td></tr>`).join('') || '<tr><td colspan="4">No data yet.</td></tr>'}
+      </tbody></table>
+      <h3>By day</h3>
+      <table class="ftab"><thead><tr><th>Day</th><th>Visits</th><th>Yes</th><th>Email</th><th>Story</th><th>Share</th></tr></thead><tbody>
+        ${f.daily.map(r => `<tr><th>${esc(r.day)}</th><td>${r.visits}</td><td>${r.yes}</td><td>${r.email}</td><td>${r.story}</td><td>${r.share}</td></tr>`).join('') || '<tr><td colspan="6">No data yet.</td></tr>'}
+      </tbody></table>
+      <h3>Top personal links</h3>
+      <table class="ftab"><thead><tr><th>Code</th><th>Yes votes through it</th></tr></thead><tbody>
+        ${f.topReferrers.map(r => `<tr><th>${esc(r.ref)}</th><td>${r.yes}</td></tr>`).join('') || '<tr><td colspan="2">No data yet.</td></tr>'}
+      </tbody></table>
+      <h3>Email list</h3>
+      <p>${(f.subscribers.total || 0).toLocaleString()} subscribers, ${(f.subscribers.unsub || 0).toLocaleString()} unsubscribed.
+        <button class="btn btn-navy btn-sm" id="csvBtn" type="button">Download CSV</button></p>`;
+    $('#csvBtn').addEventListener('click', async () => {
+      const r = await fetch(API + '/api/admin/subscribers.csv', { headers: { Authorization: 'Bearer ' + token } });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = 'subscribers.csv'; a.click();
+    });
+  }
 
   async function team() {
     const rows = await call('/api/admin/moderators');

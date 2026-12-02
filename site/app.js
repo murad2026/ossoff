@@ -16,6 +16,30 @@
   const refFromUrl = (new URLSearchParams(location.search).get('r') || '').toUpperCase();
   if (/^[A-Z0-9]{6}$/.test(refFromUrl)) store.set('referredBy', refFromUrl);
 
+  // Personal share code: one per browser, kept when they later post a story or subscribe.
+  const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const rnd = (n, a) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => a[b % a.length]).join('');
+  function myCode() {
+    let c = store.get('refCode', '') || store.get('myCode', '');
+    if (!/^[A-Z0-9]{6}$/.test(c)) { c = rnd(6, ALPHA); store.set('myCode', c); }
+    return c;
+  }
+
+  // Anonymous funnel analytics: a random browser id + the step + where the visit came from. No names, emails or IPs.
+  const sid = store.get('sid', '') || (() => { const v = rnd(24, 'abcdefghijklmnopqrstuvwxyz0123456789'); store.set('sid', v); return v; })();
+  const src = (() => {
+    const q = new URLSearchParams(location.search);
+    const u = q.get('utm_source') || q.get('src');
+    if (u) return u;
+    try { const h = new URL(document.referrer).hostname.replace(/^www\.|^m\.|^l\.|^lm\./, ''); if (h && !h.endsWith('draftossoff.org')) return h; } catch {}
+    return refFromUrl ? 'friend-link' : 'direct';
+  })();
+  function track(ev) {
+    if (!API) return;
+    try { fetch(API + '/api/ev', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sid, ev, src, ref: store.get('referredBy', null) }) }); } catch {}
+  }
+  track('visit');
+
   // ---------- API (real or demo) ----------
   const api = DEMO ? demoApi() : {
     pledge: (answer, state) => post('/api/pledge', { answer, state }),
@@ -23,7 +47,8 @@
     submit: (body) => post('/api/submit', body),
     stories: (state) => get('/api/stories?limit=60' + (state ? '&state=' + state : '')),
     stats: () => get('/api/stats'),
-    ref: (code) => get('/api/ref/' + code)
+    ref: (code) => get('/api/ref/' + code),
+    subscribe: (body) => post('/api/subscribe', body)
   };
   async function get(path) {
     const r = await fetch(API + path);
@@ -80,6 +105,9 @@
       ? 'Your name is in the count. Thank you — you just took step one.'
       : 'Fair enough. Read why others want him to run, and come back any time.';
     if (typeof yes === 'number') paintYes(yes);
+    if (answer === 'yes') {
+      if (store.get('subscribed', false)) { $('#fsEmail').hidden = true; showShareNow(); }
+    } else { $('#fsEmail').hidden = true; $('#fsState').hidden = true; }
   }
   const prior = store.get('pledge', null);
   if (prior) showAsked(prior);
@@ -90,20 +118,70 @@
     try {
       const r = await api.pledge(answer, $('#pledgeState').value || null);
       store.set('pledge', answer);
-      if (answer === 'yes') markStep(1);
+      if (answer === 'yes') { markStep(1); track('yes'); }
       showAsked(answer, r.yes);
     } catch (err) { b.disabled = false; alertMsg('#askMsg', err.message); }
   });
   $('#pledgeState').addEventListener('change', async (e) => {
     const s = e.target.value; store.set('state', s); $('#state').value = s;
     const a = store.get('pledge', null);
-    if (a && s) { try { await api.pledge(a, s); $('#stateOk').textContent = '✓ Counted for ' + (s === 'Abroad' ? 'Americans abroad' : (STATE_NAME[s] || s)) + '.'; loadStats(); } catch {} }
+    if (a && s) { track('state'); try { await api.pledge(a, s); $('#stateOk').textContent = '✓ Counted for ' + (s === 'Abroad' ? 'Americans abroad' : (STATE_NAME[s] || s)) + '.'; loadStats(); } catch {} }
+  });
+
+  // ---------- after "Yes": email, then bring three friends ----------
+  $('#fsEmail').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = $('#subEmail').value.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return alertMsg('#subMsg', 'Check your email address.');
+    const b = $('#subBtn'); b.disabled = true; msg('#subMsg', 'Saving…');
+    try {
+      const r = await api.subscribe({ email, consent: true, state: $('#pledgeState').value || null, code: myCode(), ref: store.get('referredBy', null), source: 'hero' });
+      if (r.code && r.code !== myCode()) store.set('refCode', r.code);
+      store.set('subscribed', true); track('email');
+      $('#fsEmail').hidden = true;
+      showShareNow('You\'re on the list. We\'ll email you when the letter goes out.');
+    } catch (err) { b.disabled = false; alertMsg('#subMsg', err.message); }
+  });
+
+  function shareMsg() {
+    const n = shownYes ? shownYes.toLocaleString() + ' Americans' : 'Americans across the country';
+    return `I just added my name: ${n} want Jon Ossoff to run for President in 2028. Add yours, it takes one click:`;
+  }
+  function shareUrl(net) {
+    const u = refUrl(myCode()) + '&utm_source=' + net;
+    const t = shareMsg();
+    return {
+      sms: `sms:?&body=${encodeURIComponent(t + ' ' + u)}`,
+      whatsapp: `https://wa.me/?text=${encodeURIComponent(t + ' ' + u)}`,
+      facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(u)}`,
+      x: `https://twitter.com/intent/tweet?text=${encodeURIComponent(t)}&url=${encodeURIComponent(u)}`,
+      email: `mailto:?subject=${encodeURIComponent('Will you add your name?')}&body=${encodeURIComponent(t + '\n\n' + u)}`,
+      copy: u
+    }[net];
+  }
+  async function showShareNow(note) {
+    $('#fsShare').hidden = false;
+    if (note) $('#askThanks').textContent = note;
+    const link = refUrl(myCode());
+    $('#myLink').textContent = link.replace(/^https?:\/\//, '');
+    try { const r = await api.ref(myCode()); if (r.recruited) $('#myRecruits').textContent = ` · ${r.recruited} ${r.recruited === 1 ? 'person has' : 'people have'} joined through you`; } catch {}
+  }
+  $('#shareBtns').addEventListener('click', async (e) => {
+    const a = e.target.closest('[data-net]'); if (!a) return;
+    const net = a.dataset.net; track('share'); markStep(4);
+    if (net === 'copy') {
+      e.preventDefault();
+      try { await navigator.clipboard.writeText(shareMsg() + ' ' + shareUrl('copy')); flash('.sb-copy', 'Copied!'); } catch { flash('.sb-copy', 'Copy failed'); }
+      return;
+    }
+    a.href = shareUrl(net);
   });
 
   // ---------- STEP 2: write + AI check ----------
   let reviewed = null;
   const text = $('#storyText');
-  text.addEventListener('input', () => { $('#charCount').textContent = text.value.length; drawCard(); });
+  let started = false;
+  text.addEventListener('input', () => { $('#charCount').textContent = text.value.length; drawCard(); if (!started) { started = true; track('story_start'); } });
   $('#storyForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const t = text.value.trim();
@@ -154,6 +232,7 @@
       email: $('#email').value.trim(),
       consent: $('#consent').checked,
       ref: store.get('referredBy', null),
+      code: myCode(),
       appeal: reviewed && reviewed.verdict === 'reject',
       turnstile: turnstileToken()
     };
@@ -165,7 +244,7 @@
       const r = await api.submit(body);
       store.set('state', body.state); store.set('refCode', r.refCode); store.set('name', body.firstName); store.set('myText', body.text);
       if (r.headline) { reviewed = { ...(reviewed || {}), headline: r.headline }; store.set('myHeadline', r.headline); }
-      markStep(2); markStep(3);
+      markStep(2); markStep(3); track('story'); store.set('subscribed', true);
       msg('#submitMsg', r.status === 'approved' ? 'Posted! It’s on the wall below.' : 'Thanks! A volunteer will review it shortly — usually within a day.');
       showShare(r.refCode);
       loadWall(); loadStats();
@@ -193,6 +272,7 @@
   if (savedRef) showShare(savedRef);
 
   const shareText = () => `"${finalText() || 'I want Jon Ossoff to run for President in 2028.'}" — Add your voice:`;
+  ['#shareBtn', '#copyBtn', '#downloadBtn'].forEach(id => $(id).addEventListener('click', () => track('share')));
   $('#copyBtn').addEventListener('click', async () => {
     const code = store.get('refCode', '');
     try { await navigator.clipboard.writeText(shareText() + ' ' + refUrl(code)); flash('#copyBtn', 'Copied!'); } catch { flash('#copyBtn', 'Copy failed'); }
@@ -266,6 +346,29 @@
   (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => drawCard());
 
   // ---------- tally ----------
+  // ---------- milestones ----------
+  const GOALS = [
+    [250, 'First letter to Sen. Ossoff\'s office'],
+    [1000, 'Second letter, with stories from every state that joins'],
+    [5000, 'Third letter, plus a press release to Georgia and national reporters'],
+    [25000, 'Fourth letter, delivered in person by volunteers in Atlanta and Washington']
+  ];
+  function paintGoals(yes) {
+    const next = GOALS.find(([g]) => yes < g);
+    const prev = [...GOALS].reverse().find(([g]) => yes >= g);
+    if (next) {
+      const from = prev ? prev[0] : 0, pct = Math.max(3, Math.min(100, (yes - from) / (next[0] - from) * 100));
+      $('#goal').hidden = false; $('#goalFill').style.width = pct + '%';
+      $('#goalTxt').innerHTML = `<b>${(next[0] - yes).toLocaleString()} more</b> to ${next[0].toLocaleString()}: ${esc(next[1].charAt(0).toLowerCase() + next[1].slice(1))}.`;
+      $('#nextGoal').textContent = next[0].toLocaleString();
+    } else $('#goal').hidden = true;
+    $('#msList').innerHTML = GOALS.map(([g, what]) => {
+      const st = yes >= g ? 'done' : (next && next[0] === g ? 'next' : 'later');
+      const tag = st === 'done' ? 'Reached' : st === 'next' ? `${(g - yes).toLocaleString()} to go` : 'Ahead';
+      return `<li class="${st}"><b>${g.toLocaleString()}</b><span>${esc(what)}</span><em>${tag}</em></li>`;
+    }).join('');
+  }
+
   // ---------- live tally ----------
   // Counts up on load, re-checks every 20 s while the tab is open, and flashes "+N just now"
   // when real people back Jon. No fake activity: every number comes from the server.
@@ -308,7 +411,7 @@
   async function loadStats() {
     try {
       const s = await api.stats();
-      paintYes(s.yes);
+      paintYes(s.yes); paintGoals(s.yes);
       $('#tYes').textContent = s.yes.toLocaleString();
       $('#tStories').textContent = s.stories.toLocaleString();
       const by = Object.fromEntries((s.states || []).map(r => [r.state, r.n]));

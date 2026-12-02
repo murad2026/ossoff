@@ -10,6 +10,8 @@ routes = [{ pattern = "api.draftossoff.org", custom_domain = true }]
 ALLOWED_ORIGINS = "https://draftossoff.org,https://www.draftossoff.org,https://murad2026.github.io"
 # Fast, low-cost model for moderation. Change if you want a stronger one.
 CLAUDE_MODEL = "claude-haiku-5-5"
+# Sender for the welcome email (domain must be verified in Resend).
+MAIL_FROM = "Draft Ossoff 2028 <hello@draftossoff.org>"
 
 # Database: Cloudflare D1 (free tier). The "Deploy API" workflow creates it on first run
 # and writes the real id below; you don't need to touch this by hand.
@@ -23,3 +25,4 @@ database_id = "REPLACED_BY_WORKFLOW"
 #   HASH_SALT          — any long random string
 #   ADMIN_TOKEN        — owner password for the moderator page
 #   TURNSTILE_SECRET   — optional, Cloudflare Turnstile captcha secret
+#   RESEND_API_KEY     — optional, enables the welcome email (resend.com)

@@ -23,7 +23,7 @@
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#0A2342">
-<link rel="stylesheet" href="styles.css?v=20">
+<link rel="stylesheet" href="styles.css?v=21">
 <script src="config.js?v=16"></script>
 </head>
 <body>
@@ -73,15 +73,39 @@
       </div>
       <div class="ask-done" id="askDone" hidden>
         <p class="ask-thanks" id="askThanks"></p>
-        <label class="inline-label" for="pledgeState">One more tap: which state are you voting from? It puts your state on the map.</label>
-        <div class="row">
+        <div class="flow-step" id="fsState">
+          <label class="inline-label" for="pledgeState">Which state are you voting from? It puts your state on the map.</label>
           <select id="pledgeState" class="select"></select>
-          <a class="btn btn-red" href="#voice">Next: tell Jon why</a>
+          <p class="ask-state-ok" id="stateOk" aria-live="polite"></p>
         </div>
-        <p class="ask-state-ok" id="stateOk" aria-live="polite"></p>
+        <form class="flow-step" id="fsEmail" novalidate>
+          <label class="inline-label" for="subEmail">Get the letter when it goes out. At <b id="nextGoal">250</b> backers we deliver it to Sen. Ossoff's office.</label>
+          <div class="row">
+            <input type="email" id="subEmail" class="input" placeholder="you@email.com" autocomplete="email" required>
+            <button class="btn btn-red" type="submit" id="subBtn">Keep me posted</button>
+          </div>
+          <p class="fine">Milestone updates only. Unsubscribe anytime. We never ask for money. <a href="privacy.html">Privacy</a></p>
+          <p class="form-msg" id="subMsg" role="status"></p>
+        </form>
+        <div class="flow-step share-now" id="fsShare" hidden>
+          <p class="share-h">Now bring three friends. Every yes through your link counts for you.</p>
+          <div class="share-btns" id="shareBtns">
+            <a class="sb sb-sms" data-net="sms" href="#">Text</a>
+            <a class="sb sb-wa" data-net="whatsapp" href="#" target="_blank" rel="noopener">WhatsApp</a>
+            <a class="sb sb-fb" data-net="facebook" href="#" target="_blank" rel="noopener">Facebook</a>
+            <a class="sb sb-x" data-net="x" href="#" target="_blank" rel="noopener">X</a>
+            <a class="sb sb-em" data-net="email" href="#">Email</a>
+            <button class="sb sb-copy" data-net="copy" type="button">Copy link</button>
+          </div>
+          <p class="ref-line"><span id="myLink"></span><span id="myRecruits"></span></p>
+          <a class="next-link" href="#voice">Next: tell Jon why &rarr;</a>
+        </div>
       </div>
       <p class="form-msg" id="askMsg" role="status"></p>
-      <p class="ask-count">One click adds you to the count. Your state goes on the map.</p>
+      <div class="goal" id="goal" hidden>
+        <div class="goal-bar"><i id="goalFill"></i></div>
+        <p class="goal-txt" id="goalTxt"></p>
+      </div>
     </div>
     </div>
     <figure class="portrait" id="portrait">
@@ -106,6 +130,11 @@
   <div class="usmap" id="usMap" aria-label="Map of supporters by state"></div>
   <div class="usm-legend"><span><i class="sw sw0"></i>No backers yet</span><span><i class="sw sw1"></i>A few</span><span><i class="sw sw3"></i>More</span><span><i class="sw swl">★</i>Leading</span><span class="usm-extra" id="usmExtra"></span></div>
   <div class="usm-tip" id="usmTip" hidden></div>
+  <div class="letters" id="letters">
+    <h3 class="letters-h">The letters</h3>
+    <p class="letters-lead">Every milestone, volunteers deliver a letter to Sen. Ossoff's offices in Washington and Atlanta: the count, the map and a selection of your stories, first names and states only. We post every letter here when it goes out.</p>
+    <ol class="ms" id="msList"></ol>
+  </div>
 </section>
 
 <!-- Wall -->
@@ -250,6 +279,6 @@
   <symbol id="star" viewBox="0 0 24 24"><path d="M12 1.8l2.9 6.6 7.1.6-5.4 4.7 1.6 7-6.2-3.7-6.2 3.7 1.6-7L2 9l7.1-.6z"/></symbol>
 </svg>
 
-<script src="app.js?v=20"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>

@@ -96,3 +96,36 @@ CREATE VIEW state_counts AS
     UNION ALL
     SELECT state FROM stories WHERE status = 'approved'
   ) GROUP BY state;
+
+-- Email list (people who asked for updates). One row per email; unsubscribing keeps the row so we never re-add them.
+CREATE TABLE IF NOT EXISTS subscribers (
+  id           TEXT PRIMARY KEY,
+  created_at   TEXT NOT NULL,
+  email        TEXT NOT NULL UNIQUE,
+  first_name   TEXT,
+  state        TEXT,
+  ref_code     TEXT,
+  referred_by  TEXT,
+  source       TEXT,
+  unsub_token  TEXT,
+  unsubscribed INTEGER NOT NULL DEFAULT 0,
+  welcomed     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS subscribers_referred_by ON subscribers (referred_by);
+-- Story writers already gave consent: copy them in once (no-op on later runs).
+INSERT OR IGNORE INTO subscribers (id, created_at, email, first_name, state, ref_code, referred_by, source, unsub_token, welcomed)
+  SELECT id, created_at, email, first_name, state, ref_code, referred_by, 'story', lower(hex(randomblob(16))), 1 FROM signups WHERE consent = 1;
+
+-- Funnel analytics. No names, emails or IPs: a random per-browser id, the step, and where the visit came from.
+CREATE TABLE IF NOT EXISTS events (
+  id         TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  day        TEXT NOT NULL,
+  sid        TEXT NOT NULL,
+  ev         TEXT NOT NULL,
+  src        TEXT,
+  ref        TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS events_once ON events (sid, ev);
+CREATE INDEX IF NOT EXISTS events_day ON events (day, ev);
+CREATE INDEX IF NOT EXISTS events_ref ON events (ref, ev);

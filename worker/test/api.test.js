@@ -89,3 +89,58 @@ test('volunteer applications are private and admin-only', async () => {
   const list = await (await worker.fetch(req('/api/admin/volunteers', null, owner), env)).json();
   assert.equal(list.length, 1);
 });
+
+test('subscribe, welcome email, unsubscribe, funnel', async () => {
+  const t = fakeBackend(good);
+  const sent = [];
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes('resend.com')) { sent.push(JSON.parse(init.body)); return new Response('{"id":"x"}', { status: 200 }); }
+    return prevFetch(url, init);
+  };
+  const e2 = { ...env, RESEND_API_KEY: 'k' };
+  const waits = [];
+  const ctx = { waitUntil: (p) => waits.push(p) };
+
+  let r = await worker.fetch(req('/api/subscribe', { email: 'bad', consent: true }), e2, ctx);
+  assert.equal(r.status, 400);
+  r = await worker.fetch(req('/api/subscribe', { email: 'Ann@Example.com', consent: true, state: 'GA', code: 'ABCDEF', ref: 'ZZZZZZ' }), e2, ctx);
+  const d = await r.json();
+  assert.equal(d.code, 'ABCDEF');
+  await Promise.all(waits);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to[0], 'ann@example.com');
+  assert.match(sent[0].text, /\?r=ABCDEF/);
+  const sub = t.subscribers[0];
+  assert.equal(sub.referred_by, 'ZZZZZZ');
+  assert.equal(sub.welcomed, 1);
+
+  // duplicate: no second email, same code back
+  r = await worker.fetch(req('/api/subscribe', { email: 'ann@example.com', consent: true, code: 'QQQQQQ' }), e2, ctx);
+  assert.equal((await r.json()).code, 'ABCDEF');
+  assert.equal(sent.length, 1);
+
+  // unsubscribe
+  r = await worker.fetch(req('/api/unsub?t=' + sub.unsub_token), e2, ctx);
+  assert.equal(r.status, 200);
+  assert.equal(t.subscribers[0].unsubscribed, 1);
+  r = await worker.fetch(req('/api/unsub?t=nope'), e2, ctx);
+  assert.equal(r.status, 400);
+
+  // funnel events: once per browser per step
+  const sid = 'abcdefghijklmnop1234';
+  for (const ev of ['visit', 'visit', 'yes']) await worker.fetch(req('/api/ev', { sid, ev, src: 'Facebook.com', ref: 'ABCDEF' }), e2, ctx);
+  assert.equal((await worker.fetch(req('/api/ev', { sid, ev: 'hack' }), e2, ctx)).status, 400);
+  assert.equal(t.events.length, 2);
+  r = await worker.fetch(req('/api/ref/ABCDEF'), e2, ctx);
+  assert.equal((await r.json()).recruited, 1);
+  r = await worker.fetch(req('/api/admin/funnel', null, { Authorization: 'Bearer owner-secret' }), e2, ctx);
+  const f = await r.json();
+  assert.equal(f.all.visit, 1);
+  assert.equal(f.all.yes, 1);
+  assert.equal(f.sources[0].src, 'facebook.com');
+  assert.equal(f.subscribers.total, 1);
+  r = await worker.fetch(req('/api/admin/subscribers.csv', null, { Authorization: 'Bearer owner-secret' }), e2, ctx);
+  assert.match(await r.text(), /ann@example.com/);
+  globalThis.fetch = prevFetch;
+});

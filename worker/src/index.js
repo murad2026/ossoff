@@ -7,10 +7,15 @@
 //   GET  /api/ref/:code       -> how many people a supporter brought in
 //   GET  /api/admin/queue     -> pending stories (needs ADMIN_TOKEN)
 //   POST /api/admin/decide    -> approve / reject a pending story (needs ADMIN_TOKEN)
+//   POST /api/subscribe       -> join the email list (milestone letters, weekly update)
+//   GET  /api/unsub?t=TOKEN   -> one-click unsubscribe
+//   POST /api/ev              -> anonymous funnel step (visit, yes, email, story, share…)
+//   GET  /api/admin/funnel    -> funnel numbers for admins
 
 import { moderate, TAGS } from './moderation.js';
 import { db } from './d1.js';
 import { normalize, sha256, refCode, signals } from './util.js';
+import { sendWelcome } from './mail.js';
 
 const STATES = new Set(['AL','AK','AZ','AR','CA','CO','CT','DE','DC','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY','PR','Abroad']);
 const MAX_TEXT = 600;
@@ -18,11 +23,11 @@ const SUBMITS_PER_HOUR = 3;
 const REVIEWS_PER_HOUR = 15;
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const cors = corsHeaders(req, env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     try {
-      const res = await route(req, env);
+      const res = await route(req, env, ctx);
       for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
       return res;
     } catch (e) {
@@ -32,7 +37,7 @@ export default {
   }
 };
 
-async function route(req, env) {
+async function route(req, env, ctx) {
   const url = new URL(req.url);
   const p = url.pathname.replace(/\/+$/, '');
   const ip = req.headers.get('CF-Connecting-IP') || '0.0.0.0';
@@ -41,10 +46,13 @@ async function route(req, env) {
   if (req.method === 'POST' && p === '/api/pledge') return pledge(req, env, ipHash);
   if (req.method === 'POST' && p === '/api/volunteer') return volunteer(req, env, ipHash);
   if (req.method === 'POST' && p === '/api/review') return review(req, env, ipHash);
-  if (req.method === 'POST' && p === '/api/submit') return submit(req, env, ipHash);
+  if (req.method === 'POST' && p === '/api/submit') return submit(req, env, ipHash, ctx);
   if (req.method === 'GET' && p === '/api/stories') return stories(env, url);
   if (req.method === 'GET' && p === '/api/stats') return stats(env);
   if (req.method === 'GET' && p.startsWith('/api/ref/')) return refCount(env, p.split('/').pop());
+  if (req.method === 'POST' && p === '/api/subscribe') return subscribe(req, env, ipHash, ctx);
+  if (req.method === 'GET' && p === '/api/unsub') return unsubscribe(env, url);
+  if (req.method === 'POST' && p === '/api/ev') return track(req, env);
   if (p.startsWith('/api/admin/')) {
     const me = await whoIs(req, env);
     if (!me) return json({ error: 'unauthorized' }, 401);
@@ -62,6 +70,14 @@ async function route(req, env) {
       await db(env).update('volunteers', `id=eq.${encodeURIComponent(b.id)}`, { status: b.status });
       await db(env).insert('mod_actions', { moderator_id: me.id, moderator_name: me.name, action: 'volunteer_' + b.status, note: String(b.id) });
       return json({ ok: true });
+    }
+    if (req.method === 'GET' && p === '/api/admin/funnel') {
+      if (me.role === 'moderator') return json({ error: 'forbidden' }, 403);
+      return funnel(env);
+    }
+    if (req.method === 'GET' && p === '/api/admin/subscribers.csv') {
+      if (me.role === 'moderator') return json({ error: 'forbidden' }, 403);
+      return subscribersCsv(env);
     }
     if (req.method === 'GET' && p === '/api/admin/log') return json(await db(env).select('mod_actions', 'select=*&order=created_at.desc&limit=100'));
     if (p === '/api/admin/moderators') {
@@ -118,7 +134,7 @@ async function review(req, env, ipHash) {
   return json({ ...ai, signals: sig });
 }
 
-async function submit(req, env, ipHash) {
+async function submit(req, env, ipHash, ctx) {
   const b = await readJson(req);
   const text = clean(b.text);
   const firstName = clean(b.firstName).slice(0, 40);
@@ -150,7 +166,10 @@ async function submit(req, env, ipHash) {
   else if (ai.verdict === 'reject' && !appeal) return json({ error: 'rejected', reason: ai.reason, category: ai.category }, 422);
   else status = 'pending'; // needs a human: borderline, duplicate, link spam, or an appeal
 
-  const code = await uniqueRef(env);
+  // Keep the visitor's existing personal link if it's free, so their share link never changes.
+  let code = /^[A-Z0-9]{6}$/.test(b.code || '') ? b.code : null;
+  if (code && (await db(env).select('stories', `ref_code=eq.${code}&select=id&limit=1`)).length) code = null;
+  if (!code) code = await uniqueRef(env);
   const row = {
     first_name: firstName, state, text, headline: ai.headline, tags: ai.tags,
     status, ai_verdict: ai.verdict, ai_reason: ai.reason, ai_category: ai.category,
@@ -159,6 +178,7 @@ async function submit(req, env, ipHash) {
   };
   await db(env).insert('stories', row);
   await db(env).upsert('signups', { email, first_name: firstName, state, ref_code: code, referred_by: referredBy, consent: true }, 'email');
+  await addSubscriber(env, ctx, { email, firstName, state, code, referredBy, source: 'story' });
 
   return json({ ok: true, status, refCode: code, headline: ai.headline, tags: ai.tags });
 }
@@ -189,7 +209,7 @@ async function stats(env) {
 async function refCount(env, code) {
   if (!/^[A-Z0-9]{6}$/.test(code)) return json({ error: 'bad_code' }, 400);
   const [recruited, mine] = await Promise.all([
-    db(env).count('signups', `referred_by=eq.${code}`),
+    db(env).count('events', `ref=eq.${code}&ev=eq.yes`),
     // Only an approved story — it is already public on the wall.
     db(env).select('stories', `ref_code=eq.${code}&status=eq.approved&select=text,headline&limit=1`)
   ]);
@@ -303,4 +323,93 @@ export { TAGS };
 
 function firstOnly(name) {
   return String(name || '').trim().split(/\s+/)[0] || 'A supporter';
+}
+
+// ---------- email list ----------
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
+const SUBSCRIBES_PER_HOUR = 5;
+
+async function subscribe(req, env, ipHash, ctx) {
+  const b = await readJson(req);
+  const email = String(b.email || '').trim().toLowerCase().slice(0, 200);
+  if (!EMAIL_RE.test(email)) return json({ error: 'bad_email', message: 'That email doesn\'t look right.' }, 400);
+  if (b.consent !== true) return json({ error: 'consent_required' }, 400);
+  if (!(await underLimit(env, 'subscribe', ipHash, SUBSCRIBES_PER_HOUR))) return json({ error: 'rate_limited', message: 'Too many sign-ups from this network — try again later.' }, 429);
+  const state = STATES.has(b.state) ? b.state : null;
+  const firstName = clean(b.firstName).slice(0, 40) || null;
+  const code = /^[A-Z0-9]{6}$/.test(b.code || '') ? b.code : refCode();
+  const referredBy = /^[A-Z0-9]{6}$/.test(b.ref || '') && b.ref !== code ? b.ref : null;
+  const r = await addSubscriber(env, ctx, { email, firstName, state, code, referredBy, source: String(b.source || 'site').slice(0, 20) });
+  return json({ ok: true, code: r.code, already: r.already });
+}
+
+async function addSubscriber(env, ctx, { email, firstName, state, code, referredBy, source }) {
+  const existing = await db(env).select('subscribers', `email=eq.${encodeURIComponent(email)}&select=ref_code,unsubscribed&limit=1`);
+  if (existing.length) {
+    // Never re-subscribe someone who opted out; just give back their link.
+    return { code: existing[0].ref_code || code, already: true };
+  }
+  const token = crypto.randomUUID().replace(/-/g, '');
+  await db(env).upsert('subscribers', { email, first_name: firstName, state, ref_code: code, referred_by: referredBy, source, unsub_token: token }, 'email');
+  if (env.RESEND_API_KEY) {
+    const job = sendWelcome(env, { email, firstName, code, token })
+      .then(ok => ok && db(env).update('subscribers', `email=eq.${encodeURIComponent(email)}`, { welcomed: 1 }))
+      .catch(e => console.error('welcome mail', e));
+    if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+  }
+  return { code, already: false };
+}
+
+async function unsubscribe(env, url) {
+  const t = String(url.searchParams.get('t') || '');
+  let ok = false;
+  if (/^[a-f0-9]{32}$/.test(t)) {
+    const hit = await db(env).select('subscribers', `unsub_token=eq.${t}&select=id&limit=1`);
+    if (hit.length) { await db(env).update('subscribers', `unsub_token=eq.${t}`, { unsubscribed: 1 }); ok = true; }
+  }
+  const msg = ok ? 'You\'re unsubscribed. You won\'t get any more emails from us.' : 'This unsubscribe link isn\'t valid. Reply to any of our emails and we\'ll remove you by hand.';
+  return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Unsubscribe — Draft Ossoff 2028</title><body style="font:18px/1.5 system-ui,sans-serif;max-width:520px;margin:12vh auto;padding:0 20px;color:#0A2342"><h1 style="font-size:28px">Draft Ossoff 2028</h1><p>${msg}</p><p><a href="https://draftossoff.org/">Back to the site</a></p>`, { status: ok ? 200 : 400, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+}
+
+async function subscribersCsv(env) {
+  const rows = await env.DB.prepare('SELECT created_at, email, first_name, state, source, ref_code, referred_by, unsubscribed FROM subscribers ORDER BY created_at').all();
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const body = ['created_at,email,first_name,state,source,ref_code,referred_by,unsubscribed']
+    .concat(rows.results.map(r => [r.created_at, r.email, r.first_name, r.state, r.source, r.ref_code, r.referred_by, r.unsubscribed].map(q).join(','))).join('\n');
+  return new Response(body, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="subscribers.csv"' } });
+}
+
+// ---------- funnel analytics (anonymous) ----------
+const EVENTS = ['visit', 'yes', 'state', 'email', 'story_start', 'story', 'share', 'volunteer'];
+
+async function track(req, env) {
+  const b = await readJson(req);
+  const sid = String(b.sid || '');
+  if (!/^[a-z0-9]{16,40}$/.test(sid) || !EVENTS.includes(b.ev)) return json({ ok: false }, 400);
+  const src = String(b.src || 'direct').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 40) || 'direct';
+  const ref = /^[A-Z0-9]{6}$/.test(b.ref || '') ? b.ref : null;
+  const now = new Date().toISOString();
+  // Each browser counts once per step; repeats are ignored.
+  await env.DB.prepare('INSERT OR IGNORE INTO events (id, created_at, day, sid, ev, src, ref) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), now, now.slice(0, 10), sid, b.ev, src, ref).run();
+  return json({ ok: true });
+}
+
+async function funnel(env) {
+  const since = (days) => new Date(Date.now() - days * 864e5).toISOString();
+  const q = async (from) => {
+    const r = await env.DB.prepare('SELECT ev, COUNT(*) AS n FROM events WHERE created_at >= ? GROUP BY ev').bind(from).all();
+    return Object.fromEntries(r.results.map(x => [x.ev, x.n]));
+  };
+  const [d1, d7, all, sources, daily, refs, subs] = await Promise.all([
+    q(since(1)), q(since(7)), q('1970'),
+    env.DB.prepare(`SELECT v.src, COUNT(*) AS visits, SUM(CASE WHEN y.sid IS NOT NULL THEN 1 ELSE 0 END) AS yes
+      FROM events v LEFT JOIN events y ON y.sid = v.sid AND y.ev = 'yes'
+      WHERE v.ev = 'visit' AND v.created_at >= ? GROUP BY v.src ORDER BY visits DESC LIMIT 12`).bind(since(7)).all(),
+    env.DB.prepare(`SELECT day, SUM(ev='visit') AS visits, SUM(ev='yes') AS yes, SUM(ev='email') AS email, SUM(ev='story') AS story, SUM(ev='share') AS share
+      FROM events WHERE created_at >= ? GROUP BY day ORDER BY day DESC`).bind(since(14)).all(),
+    env.DB.prepare(`SELECT ref, COUNT(*) AS yes FROM events WHERE ev = 'yes' AND ref IS NOT NULL GROUP BY ref ORDER BY yes DESC LIMIT 10`).all(),
+    env.DB.prepare('SELECT COUNT(*) AS total, SUM(unsubscribed) AS unsub FROM subscribers').first()
+  ]);
+  return json({ steps: EVENTS, d1, d7, all, sources: sources.results, daily: daily.results, topReferrers: refs.results, subscribers: subs });
 }

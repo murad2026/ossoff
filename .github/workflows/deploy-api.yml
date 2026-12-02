@@ -3,6 +3,7 @@ name: Deploy API (Cloudflare Worker + D1)
 # Runs when worker code changes, or by hand from the Actions tab.
 # Repository secrets needed (Settings → Secrets and variables → Actions):
 #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, ANTHROPIC_API_KEY, HASH_SALT, ADMIN_TOKEN
+#   Optional: RESEND_API_KEY (welcome email)
 # The Cloudflare token needs: Account · Workers Scripts · Edit, Account · D1 · Edit,
 # and on the draftossoff.org zone: Zone · Workers Routes · Edit, Zone · DNS · Edit, Zone · Zone · Read.
 on:
@@ -20,6 +21,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       CI: "true"
     steps:
       - uses: actions/checkout@v4
@@ -84,6 +86,11 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           HASH_SALT: ${{ secrets.HASH_SALT }}
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+
+      - name: Set optional email secret
+        if: steps.check.outputs.ready == 'true' && env.RESEND_API_KEY != ''
+        working-directory: worker
+        run: printf '%s' "$RESEND_API_KEY" | npx -y wrangler@4 secret put RESEND_API_KEY
 
       - name: Show the API address
         if: steps.check.outputs.ready == 'true'

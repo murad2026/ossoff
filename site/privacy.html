@@ -23,7 +23,7 @@
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#0A2342">
-<link rel="stylesheet" href="styles.css?v=16">
+<link rel="stylesheet" href="styles.css?v=21">
 <style>
 .policy{max-width:780px}
 .policy h2{font-family:var(--display);text-transform:uppercase;font-size:26px;margin:40px 0 10px}
@@ -83,11 +83,13 @@
       <tbody>
         <tr><td>Answer “Do you support…?”</td><td>Your answer, the state you pick (optional), and a one-way scrambled code made from your network address. We never store the address itself.</td><td>To count answers once per network and show the tally.</td></tr>
         <tr><td>Post a story</td><td>First name, state, your message, the AI checker's notes and tags, and your email.</td><td>To publish your story, prevent duplicates and spam, and send occasional updates you agreed to.</td></tr>
+        <tr><td>Ask for updates</td><td>Your email, the state you picked, your personal share code, and the code of the friend who sent you, if any.</td><td>To email you when each letter goes out and other milestone news. Every email has a one-click unsubscribe; once you unsubscribe we never re-add you.</td></tr>
         <tr><td>Apply to volunteer</td><td>Name, email, state, roles, hours, anything you write about yourself, and an optional link.</td><td>So the core team can contact you and match you to a role.</td></tr>
         <tr><td>Use the site</td><td>Scrambled network codes for rate limiting. Your progress on the six steps is remembered only in your own browser (local storage), not on our servers.</td><td>To stop bots and floods, and so you don't lose your place.</td></tr>
+        <tr><td>Move through the site</td><td>A random ID made up by your browser, which steps you took (visited, said yes, added a state, gave an email, posted, shared, volunteered), the website or share link that sent you, and the date. No name, email or network address is attached.</td><td>To see which steps people skip and which links bring supporters, so we can make the site work better.</td></tr>
       </tbody>
     </table>
-    <p>We do not use advertising trackers, analytics cookies or tracking pixels.</p>
+    <p>We do not use advertising trackers, third-party analytics, cookies or tracking pixels.</p>
 
     <h2>What is public</h2>
     <p>Only approved stories appear on the site, showing your <b>first name, state, message and tags</b>. Your email and everything in a volunteer application stay private.</p>
@@ -96,6 +98,7 @@
     <ul>
       <li><b>Cloudflare</b> runs our server and database.</li>
       <li><b>GitHub Pages</b> hosts the website files. Like any web host, it may log visitors' network addresses.</li>
+      <li><b>Resend</b> sends our emails. It receives your email address and the message we send you.</li>
       <li><b>Anthropic (Claude API)</b> receives the text of your message to check it for civility and suggest an edit. It does not receive your name or email.</li>
       <li><b>Google Fonts</b> delivers the site's typefaces, so your browser contacts Google when pages load.</li>
     </ul>
