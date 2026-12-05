@@ -343,3 +343,22 @@ small{font-weight:400;color:var(--muted)}
 .ms li.done em{color:#4CD98A}
 
 [hidden]{display:none!important}
+
+/* his promise */
+.pledge{background:#F4F6FA}
+.band>.pledge-q{margin:0 auto 22px;padding:18px 22px;border-left:6px solid var(--red);background:#fff;border-radius:0 10px 10px 0;box-sizing:border-box;font-family:var(--serif,Georgia,serif);font-size:clamp(20px,2.2vw,26px);line-height:1.35;color:var(--navy)}
+.pledge-q cite{display:block;margin-top:10px;font:600 14px var(--sans);font-style:normal;color:#5A6A84}
+.pledge-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px}
+.pledge-cols p{margin:0;font-size:17px;line-height:1.6;color:#22324D}
+
+/* unscripted */
+.uns-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.uns{background:#fff;border:1.5px solid #E3E8F0;border-radius:12px;padding:20px 22px;display:flex;flex-direction:column;gap:6px}
+.uns-tag{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--red)}
+.uns h3{margin:2px 0 4px;font-family:var(--display);text-transform:uppercase;font-size:24px;line-height:1.1;color:var(--navy)}
+.uns p{margin:0 0 8px;color:#33435E;font-size:16px;line-height:1.55}
+.uns a{font-weight:700;margin-top:auto}
+.uns a+a{margin-top:2px}
+.uns-miss{border-color:#C9D2E0;background:#F7F8FB}
+.uns-miss .uns-tag{color:#5A6A84}
+.band>.uns-ask{margin:20px auto 0;color:var(--muted)}
