@@ -44,6 +44,8 @@ async function route(req, env, ctx) {
   const ipHash = await sha256(ip + (env.HASH_SALT || ''));
 
   if (req.method === 'POST' && p === '/api/pledge') return pledge(req, env, ipHash);
+  if (req.method === 'POST' && p === '/api/vp') return vpVote(req, env, ipHash);
+  if (req.method === 'GET' && p === '/api/vp') return vpResults(env);
   if (req.method === 'POST' && p === '/api/volunteer') return volunteer(req, env, ipHash);
   if (req.method === 'POST' && p === '/api/review') return review(req, env, ipHash);
   if (req.method === 'POST' && p === '/api/submit') return submit(req, env, ipHash, ctx);
@@ -384,7 +386,7 @@ async function subscribersCsv(env) {
 }
 
 // ---------- funnel analytics (anonymous) ----------
-const EVENTS = ['visit', 'yes', 'state', 'email', 'story_start', 'story', 'share', 'volunteer'];
+const EVENTS = ['visit', 'yes', 'state', 'email', 'story_start', 'story', 'share', 'volunteer', 'vp'];
 
 async function track(req, env) {
   const b = await readJson(req);
@@ -440,4 +442,20 @@ async function catchup(req, env, me) {
   if (env.DB.batch) await env.DB.batch(stmts); else for (const st of stmts) await st.run();
   await db(env).insert('mod_actions', { moderator_id: me.id, moderator_name: me.name, action: 'email_catchup', note: `${rows.length} sent` });
   return json({ sent: rows.length });
+}
+
+// ---------- fan poll: Jon's running mate ----------
+const VP_PICKS = ['kelly', 'buttigieg', 'shapiro', 'beshear', 'moore', 'whitmer', 'aoc', 'talarico', 'elsayed'];
+async function vpVote(req, env, ipHash) {
+  const b = await readJson(req);
+  if (!VP_PICKS.includes(b.pick)) return json({ error: 'bad_request' }, 400);
+  await db(env).upsert('vp_votes', { ip_hash: ipHash, pick: b.pick, updated_at: new Date().toISOString() }, 'ip_hash', true);
+  return vpResults(env, b.pick);
+}
+async function vpResults(env, mine = null) {
+  const r = await env.DB.prepare('SELECT pick, COUNT(*) AS n FROM vp_votes GROUP BY pick').all();
+  const counts = Object.fromEntries(VP_PICKS.map(k => [k, 0]));
+  let total = 0;
+  for (const x of r.results) if (x.pick in counts) { counts[x.pick] = x.n; total += x.n; }
+  return json({ total, counts, mine }, 200, mine ? {} : { 'Cache-Control': 'public, max-age=15' });
 }

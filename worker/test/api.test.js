@@ -182,3 +182,19 @@ test('catch-up email to story authors: preview, send once, skip unsubscribed', a
   assert.equal((await r.json()).sent, 0);
   globalThis.fetch = prevFetch;
 });
+
+test('running-mate poll: one vote per network, can change, results', async () => {
+  fakeBackend(good);
+  const ctx = { waitUntil: () => {} };
+  let r = await worker.fetch(req('/api/vp', { pick: 'nobody' }), env, ctx);
+  assert.equal(r.status, 400);
+  r = await worker.fetch(req('/api/vp', { pick: 'kelly' }, { 'CF-Connecting-IP': '5.5.5.1' }), env, ctx);
+  let d = await r.json();
+  assert.equal(d.counts.kelly, 1); assert.equal(d.mine, 'kelly');
+  await worker.fetch(req('/api/vp', { pick: 'buttigieg' }, { 'CF-Connecting-IP': '5.5.5.2' }), env, ctx);
+  r = await worker.fetch(req('/api/vp', { pick: 'buttigieg' }, { 'CF-Connecting-IP': '5.5.5.1' }), env, ctx);
+  d = await r.json();
+  assert.equal(d.total, 2); assert.equal(d.counts.kelly, 0); assert.equal(d.counts.buttigieg, 2);
+  r = await worker.fetch(req('/api/vp'), env, ctx);
+  assert.equal((await r.json()).total, 2);
+});

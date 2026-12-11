@@ -3,7 +3,7 @@
 // ("status=eq.approved&select=id,text&order=created_at.desc&limit=30")
 // and turns them into parameterized SQL. Only the operators we use are supported.
 
-const TABLES = new Set(['pledges', 'stories', 'signups', 'moderators', 'mod_actions', 'rate_events', 'volunteers', 'state_counts', 'subscribers', 'events']);
+const TABLES = new Set(['pledges', 'stories', 'signups', 'moderators', 'mod_actions', 'rate_events', 'volunteers', 'state_counts', 'subscribers', 'events', 'vp_votes']);
 const ARRAY_COLS = new Set(['tags', 'signals', 'roles']);
 const BOOL_COLS = new Set(['appeal', 'consent', 'active']);
 const IDENT = /^[a-z_][a-z0-9_]*$/;
@@ -55,7 +55,7 @@ function parse(query) {
 
 function prepRow(t, row) {
   const r = { ...row };
-  if (t !== 'pledges' && t !== 'rate_events' && !r.id) r.id = crypto.randomUUID();
+  if (!['pledges', 'rate_events', 'vp_votes'].includes(t) && !r.id) r.id = crypto.randomUUID();
   if (!r.created_at) r.created_at = new Date().toISOString();
   const keys = Object.keys(r).map(ident);
   return { keys, vals: keys.map(k => toDb(k, r[k])) };

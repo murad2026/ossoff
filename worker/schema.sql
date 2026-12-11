@@ -137,3 +137,11 @@ CREATE TABLE IF NOT EXISTS mail_log (
   created_at TEXT NOT NULL,
   PRIMARY KEY (email, kind)
 );
+
+-- Fan poll: "Pick Jon's running mate". One vote per network (can be changed).
+CREATE TABLE IF NOT EXISTS vp_votes (
+  ip_hash    TEXT PRIMARY KEY,
+  pick       TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT
+);

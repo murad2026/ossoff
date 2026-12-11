@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The New Generation — Draft Ossoff 2028</title>
-<meta name="description" content="Jon Ossoff, James Talarico and Abdul El-Sayed: three senators who won hard races in 2026. An open letter to President Obama from the Draft Ossoff 2028 movement.">
+<meta name="description" content="Jon Ossoff, James Talarico and Abdul El-Sayed: three senators who won hard races in 2026. Pick Jon&#39;s running mate, and read our open letter to President Obama.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Draft Ossoff 2028">
 <meta property="og:title" content="The New Generation — Draft Ossoff 2028">
-<meta property="og:description" content="Jon Ossoff, James Talarico and Abdul El-Sayed: three senators who won hard races in 2026. An open letter to President Obama from the Draft Ossoff 2028 movement.">
+<meta property="og:description" content="Jon Ossoff, James Talarico and Abdul El-Sayed: three senators who won hard races in 2026. Pick Jon&#39;s running mate, and read our open letter to President Obama.">
 <meta property="og:url" content="https://draftossoff.org/new-generation.html">
 <meta property="og:image" content="https://draftossoff.org/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -23,7 +23,7 @@
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#0A2342">
-<link rel="stylesheet" href="styles.css?v=23">
+<link rel="stylesheet" href="styles.css?v=24">
 <style>
 .trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
 .sen{background:var(--bg);border:1.5px solid var(--line);border-top:8px solid var(--red);border-radius:14px;padding:24px;display:flex;flex-direction:column;gap:10px}
@@ -115,6 +115,24 @@
   </div>
 </section>
 
+<section class="band vp" id="running-mate" aria-labelledby="vpT">
+  <h2 id="vpT" class="section-title">Pick Jon's running mate</h2>
+  <p class="lead">We're asking Jon to run. But the 2028 bench is deep, and we'd be proud of any of these Democrats. If it were up to you, who should be on the ticket with him?</p>
+  <div class="vp-grid" id="vpGrid">
+    <button class="vp-card" data-pick="kelly" type="button"><b>Mark Kelly</b><span>U.S. senator, Arizona. Navy combat pilot and NASA astronaut. Co-wrote the congressional stock-trading ban with Ossoff.</span><i class="vp-bar"><i></i></i><em></em></button>
+    <button class="vp-card" data-pick="buttigieg" type="button"><b>Pete Buttigieg</b><span>U.S. Transportation Secretary 2021–25, former mayor of South Bend, Indiana, Navy veteran.</span><i class="vp-bar"><i></i></i><em></em></button>
+    <button class="vp-card" data-pick="shapiro" type="button"><b>Josh Shapiro</b><span>Governor of Pennsylvania, re-elected in November 2026.</span><i class="vp-bar"><i></i></i><em></em></button>
+    <button class="vp-card" data-pick="beshear" type="button"><b>Andy Beshear</b><span>Governor of Kentucky since 2019, a Democrat twice elected in a state Trump carried.</span><i class="vp-bar"><i></i></i><em></em></button>
+    <button class="vp-card" data-pick="moore" type="button"><b>Wes Moore</b><span>Governor of Maryland, Army veteran.</span><i class="vp-bar"><i></i></i><em></em></button>
+    <button class="vp-card" data-pick="whitmer" type="button"><b>Gretchen Whitmer</b><span>Governor of Michigan since 2019.</span><i class="vp-bar"><i></i></i><em></em></button>
+    <button class="vp-card" data-pick="aoc" type="button"><b>Alexandria Ocasio-Cortez</b><span>U.S. representative, New York.</span><i class="vp-bar"><i></i></i><em></em></button>
+    <button class="vp-card" data-pick="talarico" type="button"><b>James Talarico</b><span>Senator-elect, Texas. Former public-school teacher.</span><i class="vp-bar"><i></i></i><em></em></button>
+    <button class="vp-card" data-pick="elsayed" type="button"><b>Abdul El-Sayed</b><span>Senator-elect, Michigan. Physician and Detroit's former health director.</span><i class="vp-bar"><i></i></i><em></em></button>
+  </div>
+  <p class="vp-status" id="vpStatus" aria-live="polite">Tap a name to vote. You can change your pick anytime.</p>
+  <p class="vp-note">A fan poll, nothing more. None of these people are affiliated with this site, have endorsed it, or have said they'd run with Jon, and several may run for president themselves. And Jon has said he won't run; we're asking him to reconsider. Why isn't Sen. Raphael Warnock here? He's from Georgia too, and the 12th Amendment keeps a state's electors from voting for a president and vice president who both live in their state, so tickets almost never pair two people from one state.</p>
+</section>
+
 <section class="band why" id="obama" aria-labelledby="obT">
   <h2 id="obT" class="section-title">Obama backed all three</h2>
   <p class="lead">Through the 2026 campaign, President Obama worked to lift up a new generation of Democratic leaders. Each of these three got his help.</p>
@@ -165,6 +183,40 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="star" viewBox="0 0 24 24"><path d="M12 1.8l2.9 6.6 7.1.6-5.4 4.7 1.6 7-6.2-3.7-6.2 3.7 1.6-7L2 9l7.1-.6z"/></symbol>
 </svg>
+<script>
+// Running-mate fan poll
+(() => {
+  const API = ((window.SITE_CONFIG || {}).API_BASE || '').replace(/\/$/, '');
+  const grid = document.getElementById('vpGrid'), status = document.getElementById('vpStatus');
+  let mine = null; try { mine = JSON.parse(localStorage.getItem('do28_vp') || 'null'); } catch {}
+  function paint(d) {
+    const max = Math.max(1, ...Object.values(d.counts));
+    grid.querySelectorAll('.vp-card').forEach(c => {
+      const n = d.counts[c.dataset.pick] || 0, pct = d.total ? Math.round(n / d.total * 100) : 0;
+      c.querySelector('.vp-bar i').style.width = (n / max * 100) + '%';
+      c.querySelector('em').textContent = d.total ? `${pct}% · ${n.toLocaleString()}` : '';
+      c.classList.toggle('picked', c.dataset.pick === mine);
+      c.classList.toggle('leader', n > 0 && n === max);
+      c.setAttribute('aria-pressed', c.dataset.pick === mine ? 'true' : 'false');
+    });
+    grid.classList.toggle('voted', !!mine);
+    if (d.total) status.textContent = `${d.total.toLocaleString()} ${d.total === 1 ? 'vote' : 'votes'} so far. ${mine ? 'Your pick is highlighted. Tap another name to change it.' : 'Tap a name to vote.'}`;
+  }
+  async function load() { if (!API) return; try { paint(await (await fetch(API + '/api/vp')).json()); } catch {} }
+  grid.addEventListener('click', async (e) => {
+    const c = e.target.closest('.vp-card'); if (!c || !API) return;
+    mine = c.dataset.pick; try { localStorage.setItem('do28_vp', JSON.stringify(mine)); } catch {}
+    status.textContent = 'Saving…';
+    try {
+      const r = await fetch(API + '/api/vp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pick: mine }) });
+      if (!r.ok) throw new Error();
+      paint(await r.json());
+      try { const sid = JSON.parse(localStorage.getItem('do28_sid') || '""'); if (sid) fetch(API + '/api/ev', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sid, ev: 'vp', src: 'site' }) }); } catch {}
+    } catch { status.textContent = "Couldn't save your vote. Try again in a moment."; }
+  });
+  load(); setInterval(() => { if (!document.hidden) load(); }, 30000);
+})();
+</script>
 <script>
 {
   const C = window.SITE_CONFIG || {};
